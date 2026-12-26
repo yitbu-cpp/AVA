@@ -1,6 +1,9 @@
-google-genai
+anthropic
 python-dotenv
 psutil
 Pillow
 sounddevice
 SpeechRecognition
+pyttsx3
+pvporcupine
+pvrecorder
