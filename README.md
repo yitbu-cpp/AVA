@@ -12,7 +12,7 @@ AVA is a Windows desktop AI assistant prototype.
 - User-approved screenshot inspection
 - Standalone speech recognition prototype
 
-Claude support, integrated voice interaction, and text-to-speech are planned but are not implemented yet.
+Claude provider switching, integrated voice interaction, and text-to-speech are planned but are not implemented yet.
 
 ## Requirements
 
