@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from tools import get_system_status, open_app, list_folder, read_text_file, look_at_screen
+from tools import (\n    get_system_status, open_app, list_folder, read_text_file, look_at_screen,\n    get_disk_usage, find_large_files, preview_temp_cleanup, clean_temp_files,\n)
 
 load_dotenv()
 
@@ -93,7 +93,7 @@ def main():
     system_instruction = (
         "You are AVA, a sharp, loyal, senior software engineering teammate "
         "integrated into the user's Windows PC. "
-        "Keep your answers clear, direct, and helpful."
+        "Keep your answers clear, direct, and helpful. For computer maintenance, inspect first and explain what will change. Never claim a cleanup happened unless the tool confirms it. Only clean the user TEMP folder through clean_temp_files, which requires explicit user confirmation. Never suggest deleting Windows system files, browser profiles, or unknown files."
     )
 
     chat = client.chats.create(
@@ -101,7 +101,7 @@ def main():
         history=history,
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
-            tools=[get_system_status, open_app, list_folder, read_text_file, look_at_screen],
+            tools=[\n                get_system_status, open_app, list_folder, read_text_file, look_at_screen,\n                get_disk_usage, find_large_files, preview_temp_cleanup, clean_temp_files,\n            ],
         ),
     )
 

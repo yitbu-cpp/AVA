@@ -171,3 +171,160 @@ def look_at_screen(question: str = "Describe what is on the screen.") -> str:
         return response.text or "I couldn't make out anything on the screen."
     except Exception as e:
         return f"Could not look at the screen: {e}"
+
+def get_disk_usage(drive: str = "") -> str:
+    """Report total, used, and free space for a drive. Use an empty drive value for the system drive."""
+    import shutil
+
+    target = drive.strip() or os.environ.get("SystemDrive", "C:")
+    try:
+        usage = shutil.disk_usage(target)
+        gb = 1024 ** 3
+        return (
+            f"Drive {target}: total {usage.total / gb:.1f} GB, "
+            f"used {usage.used / gb:.1f} GB, free {usage.free / gb:.1f} GB."
+        )
+    except (OSError, FileNotFoundError) as error:
+        return f"Could not inspect drive {target}: {error}"
+
+
+def find_large_files(folder: str, min_size_mb: int = 500) -> str:
+    """Find large files in a user-selected folder. This only reports file names and sizes; it never deletes anything."""
+    root = Path(folder).expanduser()
+    if not root.exists() or not root.is_dir():
+        return "That folder does not exist or is not a directory."
+    if min_size_mb < 1 or min_size_mb > 100000:
+        return "Choose a minimum size between 1 and 100000 MB."
+
+    threshold = min_size_mb * 1024 * 1024
+    found = []
+    try:
+        for current, dirs, files in os.walk(root, followlinks=False):
+            dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+            for name in files:
+                path = Path(current) / name
+                try:
+                    if path.is_symlink():
+                        continue
+                    size = path.stat().st_size
+                    if size >= threshold:
+                        found.append((size, path))
+                except OSError:
+                    continue
+    except OSError as error:
+        return f"Could not scan that folder: {error}"
+
+    found.sort(key=lambda item: item[0], reverse=True)
+    if not found:
+        return f"No files at least {min_size_mb} MB were found in {root}."
+    lines = [f"Large files in {root} (no files were changed):"]
+    for size, path in found[:30]:
+        lines.append(f"- {size / (1024 ** 2):.1f} MB — {path}")
+    if len(found) > 30:
+        lines.append(f"...and {len(found) - 30} more.")
+    return "\\n".join(lines)
+
+
+def preview_temp_cleanup(min_age_days: int = 7) -> str:
+    """Preview files in the current user's Windows TEMP folder older than the chosen number of days. Does not delete anything."""
+    if os.name != "nt":
+        return "Temporary-file cleanup is currently supported on Windows only."
+    if min_age_days < 1 or min_age_days > 365:
+        return "Choose an age between 1 and 365 days."
+    temp_root = Path(os.environ.get("TEMP", "")).resolve()
+    if not temp_root.is_dir() or temp_root == Path(temp_root.anchor):
+        return "The user TEMP folder could not be verified; nothing was changed."
+
+    cutoff = time.time() - min_age_days * 86400
+    candidates = []
+    total_bytes = 0
+    for current, dirs, files in os.walk(temp_root, followlinks=False):
+        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        for name in files:
+            path = Path(current) / name
+            try:
+                if path.is_symlink():
+                    continue
+                resolved = path.resolve()
+                if not resolved.is_relative_to(temp_root):
+                    continue
+                stat = resolved.stat()
+                if stat.st_mtime < cutoff:
+                    candidates.append(resolved)
+                    total_bytes += stat.st_size
+            except OSError:
+                continue
+
+    return (
+        f"Preview only — no files deleted. Found {len(candidates)} files older than "
+        f"{min_age_days} days in {temp_root}, totaling {total_bytes / (1024 ** 2):.1f} MB. "
+        "Run clean_temp_files to request deletion after reviewing this preview."
+    )
+
+
+def clean_temp_files(min_age_days: int = 7) -> str:
+    """Delete only files older than the chosen age from the current user's Windows TEMP folder. Always previews and asks for explicit confirmation first. Never cleans browser caches or system folders."""
+    if os.name != "nt":
+        return "Temporary-file cleanup is currently supported on Windows only."
+    if min_age_days < 1 or min_age_days > 365:
+        return "Choose an age between 1 and 365 days."
+    temp_root = Path(os.environ.get("TEMP", "")).resolve()
+    if not temp_root.is_dir() or temp_root == Path(temp_root.anchor):
+        return "The user TEMP folder could not be verified; nothing was changed."
+
+    cutoff = time.time() - min_age_days * 86400
+    candidates = []
+    total_bytes = 0
+    for current, dirs, files in os.walk(temp_root, followlinks=False):
+        dirs[:] = [name for name in dirs if not (Path(current) / name).is_symlink()]
+        for name in files:
+            path = Path(current) / name
+            try:
+                if path.is_symlink():
+                    continue
+                resolved = path.resolve()
+                if not resolved.is_relative_to(temp_root):
+                    continue
+                stat = resolved.stat()
+                if stat.st_mtime < cutoff:
+                    candidates.append(resolved)
+                    total_bytes += stat.st_size
+            except OSError:
+                continue
+
+    if not candidates:
+        return f"No eligible temporary files older than {min_age_days} days were found."
+
+    size_mb = total_bytes / (1024 ** 2)
+    if not confirm(
+        f"delete {len(candidates)} files older than {min_age_days} days "
+        f"from your user TEMP folder (approximately {size_mb:.1f} MB)"
+    ):
+        return "Cleanup cancelled. No files were deleted."
+
+    deleted = 0
+    failed = 0
+    deleted_bytes = 0
+    for path in candidates:
+        try:
+            # Re-check containment and age immediately before deleting.
+            resolved = path.resolve()
+            if not resolved.is_relative_to(temp_root) or resolved.is_symlink():
+                failed += 1
+                continue
+            stat = resolved.stat()
+            if stat.st_mtime >= cutoff or not resolved.is_file():
+                failed += 1
+                continue
+            resolved.unlink()
+            deleted += 1
+            deleted_bytes += stat.st_size
+        except OSError:
+            failed += 1
+
+    return (
+        f"Cleanup finished: deleted {deleted} files "
+        f"({deleted_bytes / (1024 ** 2):.1f} MB). "
+        f"{failed} files were skipped because they were in use or inaccessible. "
+        "Folders, browser caches, and Windows system folders were not removed."
+    )
