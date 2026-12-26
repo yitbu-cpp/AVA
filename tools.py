@@ -1,11 +1,12 @@
+import base64
 import io
-import time
-from PIL import ImageGrab
-from dotenv import load_dotenv
-from google import genai
-from google.genai import types
 import os
+import time
 from pathlib import Path
+
+from anthropic import Anthropic
+from dotenv import load_dotenv
+from PIL import ImageGrab
 import psutil
 
 # Windows apps and programs launched by name or full path.
@@ -32,8 +33,10 @@ MAX_READ_CHARS = 20000
 
 def confirm(action: str) -> bool:
     """Ask the user for permission before doing anything that changes the PC."""
-    answer = input(f"\n[AVA wants to: {action}]\nAllow this action? (y/n): ")
-    return answer.strip().lower() in ("y", "yes")
+    if _confirmation_handler is None:
+        print(f"[AVA] Confirmation required but no UI is available: {action}")
+        return False
+    return bool(_confirmation_handler(action))
 
 
 
@@ -141,36 +144,35 @@ def read_text_file(file_name: str) -> str:
     if len(text) > MAX_READ_CHARS:
         return text[:MAX_READ_CHARS] + "\n[...file was cut off because it is long...]"
     return text
-load_dotenv()
-_vision_client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY"),
-    http_options=types.HttpOptions(timeout=60000),
-)
-VISION_MODEL = "gemini-3.8-flash"
-
-
 def look_at_screen(question: str = "Describe what is on the screen.") -> str:
-    """Take a screenshot of the user's screen and answer a question about it, for example to explain an error message or summarize a document that is open."""
-    if not confirm("take a screenshot of your screen and send it to the AI"):
+    """Capture the screen and ask Claude to inspect it. Requires user confirmation."""
+    if not confirm("capture your screen and send the image to Claude"):
         return "The user denied this action."
 
-    print("Taking the screenshot in 5 seconds. Switch to the window you want me to see...")
-    time.sleep(5)
-
+    time.sleep(2)
     try:
         image = ImageGrab.grab()
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
-        response = _vision_client.models.generate_content(
-            model=VISION_MODEL,
-            contents=[
-                types.Part.from_bytes(data=buffer.getvalue(), mime_type="image/png"),
-                question,
-            ],
+        image_data = base64.b64encode(buffer.getvalue()).decode("ascii")
+        client = Anthropic()
+        response = client.messages.create(
+            model=os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6"),
+            max_tokens=700,
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "image", "source": {
+                        "type": "base64", "media_type": "image/png", "data": image_data
+                    }},
+                    {"type": "text", "text": question},
+                ],
+            }],
         )
-        return response.text or "I couldn't make out anything on the screen."
-    except Exception as e:
-        return f"Could not look at the screen: {e}"
+        return " ".join(block.text for block in response.content if block.type == "text")
+    except Exception as exc:
+        return f"Could not inspect the screen: {exc}"
+
 
 def get_disk_usage(drive: str = "") -> str:
     """Report total, used, and free space for a drive. Use an empty drive value for the system drive."""
