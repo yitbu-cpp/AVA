@@ -1,26 +1,25 @@
 # AVA
 
-AVA is a Windows desktop AI assistant prototype.
+AVA is a Windows desktop voice assistant designed to stay hidden until called.
 
-## Current capabilities
+## Implemented in this branch
 
-- Gemini-powered text conversation
-- Persistent conversation history
-- Approved application launching
-- System battery and RAM status
-- Workspace file listing and reading
-- User-approved screenshot inspection
-- Standalone speech recognition prototype
-
-Claude provider switching, integrated voice interaction, and text-to-speech are planned but are not implemented yet.
+- Claude Messages API as the sole AI provider, with local conversation history.
+- Existing desktop tools retained: app launching, system status, workspace files,
+  screenshot inspection, disk usage, large-file discovery, and safe TEMP cleanup.
+- Local Porcupine wake-word detection (requires a custom "Hey AVA" .ppn model).
+- Speech recognition after wake-up and offline Windows text-to-speech.
+- Tiny Tkinter companion appears while AVA is active and hides when idle.
+- Optional Windows sign-in startup registration.
 
 ## Requirements
 
-- Windows
-- Python 3.10 or newer
-- A Google Gemini API key for the current assistant implementation
+- Windows 10/11
+- Python 3.10+
+- Claude API key from the Claude Console
+- Picovoice AccessKey and a custom "Hey AVA" Porcupine model
 
-Install dependencies:
+Install:
 
 ```powershell
 py -m venv .venv
@@ -28,27 +27,33 @@ py -m venv .venv
 pip install -r requirements.txt
 ```
 
-## Configuration
+Configure:
 
 1. Copy `.env.example` to `.env`.
-2. Add your Gemini API key to `GEMINI_API_KEY`.
-3. Keep `.env` local. It is excluded by `.gitignore`.
+2. Set `ANTHROPIC_API_KEY`.
+3. Create a custom wake-word model for **Hey AVA** in Picovoice Console.
+4. Set `PICOVOICE_ACCESS_KEY` and the full path to your `.ppn` file in `.env`.
 
-The `DEFAULT_PROVIDER` setting is reserved for the planned Claude/Gemini provider selector. The current version still uses Gemini directly.
-
-## Run
+Run:
 
 ```powershell
 python AVA.py
 ```
 
-## Security notes
+Optional automatic startup:
 
-- AVA asks before opening applications, reading workspace files, or capturing the screen.
-- File operations are restricted to the configured workspace in `tools.py`.
-- Do not commit API keys, screenshots, private files, or local conversation history.
-- Review each computer action before approving it.
+```powershell
+python startup.py enable
+python startup.py disable
+```
 
-## Development status
+## Privacy and limitations
 
-This is an actively developed prototype. Not every planned feature has been implemented or tested on every Windows configuration.
+- Wake-word detection runs locally; wake-word audio is not sent to Claude.
+- After activation, the command is transcribed using Google's Speech Recognition service.
+  The recorded command audio is sent to Google for transcription.
+- Claude API requests require internet and are billed/credited through the Claude Console.
+- The custom wake phrase model and Picovoice access key are not included in this repository.
+- The tiny companion is a functional placeholder, not the final custom spider animation.
+- Keep `.env`, API keys, wake-word model files, and local conversation history private.
+- Destructive or sensitive actions require an on-screen Allow/Deny confirmation.
